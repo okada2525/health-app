@@ -1,0 +1,11 @@
+# Python の仮想環境（requirements.txt から作り直せる）
+.venv/
+__pycache__/
+
+# 健康データ本体とバックアップ（個人情報なので絶対にコミットしない）
+data/
+*.db
+*.db.bak*
+
+# macOS が自動で作るファイル
+.DS_Store

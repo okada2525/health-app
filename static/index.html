@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>体調管理</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1>体調管理</h1>
+    <div class="header-actions">
+      <a class="link" href="/api/export.csv">CSVで書き出す</a>
+      <span class="user-name" id="user-name"></span>
+      <button type="button" class="logout" id="logout-btn">ログアウト</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 入力 -->
+    <section class="card">
+      <h2>今日の記録</h2>
+      <form id="record-form" autocomplete="off">
+        <div class="grid">
+          <label>日付
+            <input type="date" name="date" id="f-date" required>
+          </label>
+          <label>体温 (℃)
+            <input type="number" name="temperature" step="0.1" min="30" max="45" placeholder="36.5">
+          </label>
+          <label>体重 (kg)
+            <input type="number" name="weight" step="0.1" min="1" max="500" placeholder="60.0">
+          </label>
+          <label>身長 (cm)
+            <input type="number" name="height" step="0.1" min="30" max="300" placeholder="170.0">
+          </label>
+        </div>
+        <fieldset class="mood">
+          <legend>気分</legend>
+          <div class="mood-options">
+            <label><input type="radio" name="mood" value="1"><span>1<small>とても悪い</small></span></label>
+            <label><input type="radio" name="mood" value="2"><span>2<small>悪い</small></span></label>
+            <label><input type="radio" name="mood" value="3"><span>3<small>普通</small></span></label>
+            <label><input type="radio" name="mood" value="4"><span>4<small>良い</small></span></label>
+            <label><input type="radio" name="mood" value="5"><span>5<small>とても良い</small></span></label>
+          </div>
+        </fieldset>
+        <label class="note">メモ（任意）
+          <textarea name="note" rows="2" maxlength="1000" placeholder="睡眠不足、頭痛など"></textarea>
+        </label>
+        <div class="actions">
+          <button type="submit" class="primary">保存</button>
+          <span id="form-status" role="status"></span>
+        </div>
+      </form>
+    </section>
+
+    <!-- 期間フィルタ -->
+    <section class="filters" aria-label="表示期間">
+      <span class="filter-label">期間</span>
+      <div class="segmented" id="range-buttons">
+        <button type="button" data-days="7">7日</button>
+        <button type="button" data-days="30" class="active">30日</button>
+        <button type="button" data-days="90">90日</button>
+        <button type="button" data-days="365">1年</button>
+        <button type="button" data-days="0">全期間</button>
+      </div>
+      <span class="range-text" id="range-text"></span>
+    </section>
+
+    <!-- 統計 -->
+    <section class="card">
+      <h2>統計</h2>
+      <div class="table-wrap">
+        <table id="stats-table">
+          <thead>
+            <tr><th>項目</th><th>件数</th><th>平均</th><th>分散</th><th>標準偏差</th><th>最小</th><th>最大</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="hint">分散は不偏分散（n−1 で割る）。2件以上で表示されます。BMI は体重と身長が両方ある日から計算。</p>
+    </section>
+
+    <!-- グラフ -->
+    <section class="charts">
+      <div class="card chart-card"><h3>体温 <small>℃</small></h3><div class="chart-box"><canvas id="c-temperature"></canvas></div></div>
+      <div class="card chart-card"><h3>体重 <small>kg</small></h3><div class="chart-box"><canvas id="c-weight"></canvas></div></div>
+      <div class="card chart-card"><h3>気分 <small>1〜5</small></h3><div class="chart-box"><canvas id="c-mood"></canvas></div></div>
+      <div class="card chart-card"><h3>身長 <small>cm</small></h3><div class="chart-box"><canvas id="c-height"></canvas></div></div>
+    </section>
+
+    <!-- 一覧 -->
+    <section class="card">
+      <h2>記録一覧</h2>
+      <div class="table-wrap">
+        <table id="records-table">
+          <thead>
+            <tr><th>日付</th><th>体温</th><th>体重</th><th>身長</th><th>BMI</th><th>気分</th><th>メモ</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="empty" id="records-empty" hidden>この期間の記録はまだありません。</p>
+    </section>
+  </main>
+</div>
+
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
