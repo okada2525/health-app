@@ -1,0 +1,18 @@
+# docker-compose up -d   で起動、docker-compose down で停止
+services:
+  web:
+    build: .
+    image: health-app
+    environment:
+      # コンテナは標準で UTC（日本時間 −9時間）なので、作成日時などを日本時間にする
+      TZ: Asia/Tokyo
+    ports:
+      # 127.0.0.1 を付けて、このMacからだけアクセスできるようにする（run.sh と同じ方針）
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # コンテナを作り直してもデータが消えないよう、名前付きボリュームに保存する
+      - health-data:/data
+    restart: unless-stopped
+
+volumes:
+  health-data:
