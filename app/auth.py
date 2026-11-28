@@ -7,7 +7,7 @@ from typing import Optional
 
 from fastapi import Cookie, HTTPException
 
-from .db import connect
+from .db import connect, now_text
 
 SESSION_COOKIE = "session"
 SESSION_DAYS = 7  # ログイン状態を保つ日数
@@ -54,8 +54,8 @@ def create_session(user_id: int) -> str:
     expires = _now() + timedelta(days=SESSION_DAYS)
     with connect() as conn:
         conn.execute(
-            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-            (_token_hash(token), user_id, expires.isoformat(sep=" ")),
+            "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
+            (_token_hash(token), user_id, expires.isoformat(sep=" "), now_text()),
         )
     return token
 
@@ -92,14 +92,15 @@ def current_user(session: Optional[str] = Cookie(None)) -> dict:
 # ---------- ユーザー ----------
 def create_user(username: str, password: str) -> dict:
     with connect() as conn:
-        exists = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+        # 大文字小文字を区別しないため lower() で比べる（SQLite・PostgreSQL 共通の書き方）
+        exists = conn.execute("SELECT 1 FROM users WHERE lower(username) = lower(?)", (username,)).fetchone()
         if exists:
             raise HTTPException(409, "このIDはすでに使われています")
-        cur = conn.execute(
-            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-            (username, hash_password(password)),
-        )
-        user_id = cur.lastrowid
+        row = conn.execute(
+            "INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?) RETURNING id",
+            (username, hash_password(password), now_text()),
+        ).fetchone()
+        user_id = row["id"]
         # ログイン機能を入れる前の記録（持ち主なし）は、最初に登録した人のものにする
         conn.execute("UPDATE records SET user_id = ? WHERE user_id IS NULL", (user_id,))
     return {"id": user_id, "username": username}
@@ -108,7 +109,7 @@ def create_user(username: str, password: str) -> dict:
 def authenticate(username: str, password: str) -> Optional[dict]:
     with connect() as conn:
         row = conn.execute(
-            "SELECT id, username, password_hash FROM users WHERE username = ?", (username,)
+            "SELECT id, username, password_hash FROM users WHERE lower(username) = lower(?)", (username,)
         ).fetchone()
     if row is None:
         verify_password(password, _DUMMY_HASH)  # IDの有無が応答時間でばれないように

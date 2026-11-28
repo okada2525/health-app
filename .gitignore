@@ -12,3 +12,6 @@ data/
 
 # pytest が作るキャッシュ
 .pytest_cache/
+
+# 秘密情報（パスワードなど）
+.env

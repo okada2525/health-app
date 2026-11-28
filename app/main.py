@@ -25,7 +25,7 @@ from .auth import (
     delete_session,
     user_from_token,
 )
-from .db import BASE_DIR, connect, init_db
+from .db import BASE_DIR, connect, init_db, now_text
 
 METRICS = ["temperature", "weight", "height", "mood", "bmi"]
 STATIC_DIR = BASE_DIR / "static"
@@ -169,20 +169,21 @@ def get_record(day: str, user: dict = Depends(current_user)):
 def upsert_record(day: str, rec: RecordIn, user: dict = Depends(current_user)):
     """その日の記録を作成、または上書き保存する"""
     day = _parse_date(day)
+    now = now_text()
     with connect() as conn:
         conn.execute(
             """
-            INSERT INTO records (user_id, date, temperature, weight, height, mood, note)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO records (user_id, date, temperature, weight, height, mood, note, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, date) DO UPDATE SET
                 temperature = excluded.temperature,
                 weight      = excluded.weight,
                 height      = excluded.height,
                 mood        = excluded.mood,
                 note        = excluded.note,
-                updated_at  = datetime('now', 'localtime')
+                updated_at  = excluded.updated_at
             """,
-            (user["id"], day, rec.temperature, rec.weight, rec.height, rec.mood, rec.note),
+            (user["id"], day, rec.temperature, rec.weight, rec.height, rec.mood, rec.note, now, now),
         )
         row = conn.execute("SELECT * FROM records WHERE user_id = ? AND date = ?",
                            (user["id"], day)).fetchone()

@@ -29,10 +29,16 @@ def _free_port() -> int:
 
 @pytest.fixture(scope="session")
 def base_url(tmp_path_factory):
-    """テスト全体で1回だけ、テスト用DBでサーバーを起動する"""
+    """テスト全体で1回だけ、テスト用DBでサーバーを起動する
+
+    環境変数 TEST_DATABASE_URL があれば PostgreSQL、なければ一時的な SQLite ファイルを使う。
+    """
     db = tmp_path_factory.mktemp("db") / "test.db"
     port = _free_port()
     env = {**os.environ, "HEALTH_DB_PATH": str(db)}
+    env.pop("DATABASE_URL", None)
+    if os.environ.get("TEST_DATABASE_URL"):
+        env["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,

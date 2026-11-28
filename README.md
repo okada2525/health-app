@@ -24,13 +24,13 @@ IDとパスワードでログインでき、記録はユーザーごとに分か
 | 分野 | 技術 |
 |---|---|
 | バックエンド | Python 3 / [FastAPI](https://fastapi.tiangolo.com/) / Uvicorn / Pydantic |
-| データベース | SQLite |
+| データベース | SQLite / PostgreSQL（環境変数で切り替え） / psycopg 3 |
 | フロントエンド | HTML / CSS / JavaScript（フレームワークなし） / [Chart.js](https://www.chartjs.org/) |
 | 認証 | 自作（scrypt によるパスワードハッシュ、Cookie セッション） |
 | テスト・CI | pytest / GitHub Actions |
 | コンテナ | Docker / Docker Compose |
 
-外部のライブラリは FastAPI と Uvicorn だけで、Chart.js も同梱しているため、インターネットに接続しなくても動きます。
+外部のライブラリは FastAPI・Uvicorn・psycopg だけで、Chart.js も同梱しているため、インターネットに接続しなくても動きます。
 
 ## 構成
 
@@ -38,7 +38,7 @@ IDとパスワードでログインでき、記録はユーザーごとに分か
 flowchart LR
     B["ブラウザ<br>HTML / CSS / JavaScript<br>Chart.js"]
     A["FastAPI<br>app/main.py<br>app/auth.py"]
-    D[("SQLite<br>data/health.db")]
+    D[("SQLite または PostgreSQL<br>DATABASE_URL で切り替え")]
     B -- "fetch（JSON）<br>Cookie でログイン状態を送る" --> A
     A -- "SQL" --> D
 ```
@@ -104,35 +104,55 @@ cd health-app
 初回だけ仮想環境（`.venv`）を作って FastAPI と Uvicorn をインストールします。
 起動するとブラウザで http://127.0.0.1:8000 が開くので、「新規登録」からアカウントを作ってください。停止は `Ctrl+C` です。
 
-### Docker で動かす場合
+データは SQLite のファイル `data/health.db` に保存されます。バックアップはこのファイルをコピーするだけです。
+
+### Docker で動かす場合（アプリ ＋ PostgreSQL）
 
 ```bash
+cp .env.example .env     # .env の POSTGRES_PASSWORD を長いランダムな文字列に書き換える
 docker-compose up -d     # ビルドして起動（http://127.0.0.1:8000）
 docker-compose down      # 停止（データは残る）
 ```
 
-- データは名前付きボリューム `health-data` に保存され、コンテナを作り直しても消えません（`docker-compose down -v` で削除）
-- コンテナの中では root ではない専用ユーザーで動きます
-- `run.sh` で動かすときのデータ（`data/health.db`）とは別に保存されます
+- アプリのコンテナと PostgreSQL のコンテナが一緒に起動します。DB が使える状態になってからアプリが起動します
+- データは名前付きボリューム `pg-data` に保存され、コンテナを作り直しても消えません（`docker-compose down -v` で削除）
+- PostgreSQL はアプリのコンテナからだけ使え、Mac や外から直接はつながりません
+- パスワードは `.env` に書き、Git には含めません
+- アプリは root ではない専用ユーザーで動きます
+
+### データベースの切り替え
+
+環境変数 `DATABASE_URL` で使うDBが決まります。アプリのSQLはどちらでも動く書き方にそろえています。
+
+| `DATABASE_URL` | 使うDB | 主な用途 |
+|---|---|---|
+| なし | SQLite（`HEALTH_DB_PATH`、既定は `data/health.db`） | `run.sh` での手軽な利用 |
+| `postgresql://ユーザー:パスワード@ホスト:5432/DB名` | PostgreSQL | Docker、クラウド |
 
 ### 共通
 
 - `127.0.0.1` でだけ待ち受けるので、ほかの端末からはアクセスできません
-- データは `data/health.db` に保存されます。バックアップはこのファイルをコピーするだけです
 - APIの一覧は http://127.0.0.1:8000/docs で確認・実行できます
 
 ## テスト
 
-pytest で63件の自動テストを用意しています。
+pytest で自動テストを用意しています（SQLite で63件、PostgreSQL では専用の5件を加えて68件）。
 
 ```bash
 ./.venv/bin/pip install -r requirements-dev.txt
-./.venv/bin/python -m pytest
+./.venv/bin/python -m pytest                                   # SQLite で実行
+TEST_DATABASE_URL=postgresql://... ./.venv/bin/python -m pytest  # PostgreSQL で実行
 ```
 
-テスト用のDBで本物のサーバーを起動し、HTTPでAPIを呼んで確かめます。本番のデータ（`data/health.db`）には触れません。
-PRの作成時と main の更新時には、GitHub Actions が Python 3.12 / 3.13 / 3.14 で自動的にテストを実行します（`.github/workflows/test.yml`）。
-あわせて Docker イメージをビルドし、起動したコンテナで新規登録・記録の保存と取得ができるかも確かめます。
+テスト用のDBで本物のサーバーを起動し、HTTPでAPIを呼んで確かめます。本番のデータには触れません。
+
+PRの作成時と main の更新時には、GitHub Actions が次の3種類を自動で実行します（`.github/workflows/test.yml`）。
+
+| ジョブ | 内容 |
+|---|---|
+| `pytest` | SQLite で、Python 3.12 / 3.13 / 3.14 のテスト |
+| `pytest-postgres` | PostgreSQL のコンテナを用意して、同じテスト＋PostgreSQL 専用のテスト |
+| `docker` | `docker compose` でアプリと PostgreSQL を起動し、新規登録・記録の保存・作り直し後のデータ保持を確認 |
 
 | ファイル | 確かめていること |
 |---|---|
@@ -140,6 +160,7 @@ PRの作成時と main の更新時には、GitHub Actions が Python 3.12 / 3.1
 | `tests/test_records.py` | 記録の保存・上書き・削除、入力チェック、他人の記録を見たり消したりできないこと |
 | `tests/test_stats.py` | 平均・不偏分散などの計算、CSV書き出し |
 | `tests/test_internals.py` | パスワードのハッシュ化、古いDBからのマイグレーション |
+| `tests/test_postgres.py` | PostgreSQL での初期化、大文字小文字を区別しないIDの一意制約、小数の精度 |
 
 ## API
 
@@ -162,7 +183,8 @@ PRの作成時と main の更新時には、GitHub Actions が Python 3.12 / 3.1
 health-app/
 ├── run.sh              起動スクリプト
 ├── Dockerfile          コンテナイメージの設計図
-├── compose.yaml        Docker での起動設定
+├── compose.yaml        Docker での起動設定（アプリ ＋ PostgreSQL）
+├── .env.example        パスワードなどの設定の見本（コピーして .env を作る）
 ├── requirements.txt
 ├── app/
 │   ├── main.py         API（記録・統計・CSV・ログイン）
@@ -187,7 +209,8 @@ health-app/
 - [x] pytest による自動テスト
 - [x] GitHub Actions でテストを自動実行（CI）
 - [x] Docker でコンテナ化
-- [ ] PostgreSQL への移行とクラウドへのデプロイ
+- [x] PostgreSQL への対応（SQLite と切り替え可能）
+- [ ] クラウドへのデプロイ
 - [ ] Webプッシュによるリマインダー通知
 
 ## 開発について
