@@ -1,49 +1,162 @@
-# 体調管理アプリ（ローカル専用）
+# 体調管理アプリ
 
-毎日の体温・体重・身長・気分(1〜5)を記録し、平均・分散・グラフを表示します。
-データベース(SQLite)・バックエンド(FastAPI)・フロントエンド(HTML/JS)はすべてこのMac内で動作し、
-`127.0.0.1` でのみ待ち受けるため外部からはアクセスできません。グラフ用の Chart.js も同梱済みでオフラインで動きます。
+毎日の体温・体重・身長・気分を記録し、統計とグラフで振り返れるWebアプリです。
+IDとパスワードでログインでき、記録はユーザーごとに分かれます。
 
-## 起動
+![メイン画面](docs/images/main.png)
 
-```bash
-cd ~/health-app
-./run.sh
-```
+<img src="docs/images/login.png" alt="ログイン画面" width="360">
 
-初回のみ仮想環境(.venv)を作って FastAPI / uvicorn をインストールします。
-起動するとブラウザで http://127.0.0.1:8000 が開きます。停止は `Ctrl+C`。
+## 主な機能
 
-## ログイン
+- **ログイン**：新規登録・ログイン・ログアウト。ログイン状態は7日間保持
+- **記録**：体温・体重・身長・気分（5段階）・メモを1日1件保存。同じ日はあとから上書き・削除できる
+- **統計**：期間内の件数・平均・分散（不偏分散）・標準偏差・最小・最大。BMIは体重と身長から自動計算
+- **グラフ**：体温・体重・気分・身長の推移を折れ線グラフで表示
+- **期間の切替**：7日 / 30日 / 90日 / 1年 / 全期間
+- **CSV書き出し**：Excelで文字化けしないBOM付きUTF-8
+- **ダークモード**：OSの設定に合わせて自動で切り替え
 
-ID とパスワードでログインします（2段階認証なし）。初めてのときはログイン画面の「新規登録」タブから
-アカウントを作ってください。記録は人ごとに分かれ、ほかの人の記録は見えません。
+## 使用技術
 
-- ID: 半角英数字と `_ . -` で3〜32文字（大文字小文字は区別しない）
-- パスワード: 8文字以上。DB にはパスワードそのものではなく scrypt のハッシュ値だけを保存
-- ログイン状態は7日間保持（HttpOnly の Cookie）
-- ログイン機能を入れる前の記録は、最初に新規登録した人の記録になります
+| 分野 | 技術 |
+|---|---|
+| バックエンド | Python 3 / [FastAPI](https://fastapi.tiangolo.com/) / Uvicorn / Pydantic |
+| データベース | SQLite |
+| フロントエンド | HTML / CSS / JavaScript（フレームワークなし） / [Chart.js](https://www.chartjs.org/) |
+| 認証 | 自作（scrypt によるパスワードハッシュ、Cookie セッション） |
+
+外部のライブラリは FastAPI と Uvicorn だけで、Chart.js も同梱しているため、インターネットに接続しなくても動きます。
 
 ## 構成
 
-| パス | 内容 |
-|---|---|
-| `app/main.py` | API（記録の保存・取得・削除、統計、CSV書き出し） |
-| `app/db.py` | SQLite のスキーマと接続 |
-| `app/auth.py` | パスワードのハッシュ化、セッション（ログイン状態）の管理 |
-| `static/` | 画面（index.html / app.js / style.css / Chart.js） |
-| `data/health.db` | データ本体（初回起動時に自動作成）。バックアップはこのファイルをコピー |
+```mermaid
+flowchart LR
+    B["ブラウザ<br>HTML / CSS / JavaScript<br>Chart.js"]
+    A["FastAPI<br>app/main.py<br>app/auth.py"]
+    D[("SQLite<br>data/health.db")]
+    B -- "fetch（JSON）<br>Cookie でログイン状態を送る" --> A
+    A -- "SQL" --> D
+```
+
+画面はHTMLで枠だけを用意し、JavaScriptがAPIからJSONでデータを取ってきて、表やグラフを組み立てます。
+
+### データベース設計
+
+```mermaid
+erDiagram
+    users ||--o{ sessions : "ログイン中"
+    users ||--o{ records : "記録する"
+    users {
+        INTEGER id PK
+        TEXT username "一意・大文字小文字を区別しない"
+        TEXT password_hash "scrypt"
+    }
+    sessions {
+        TEXT token_hash PK "SHA-256"
+        INTEGER user_id FK
+        TEXT expires_at
+    }
+    records {
+        INTEGER id PK
+        INTEGER user_id FK
+        TEXT date "user_id と組で一意"
+        REAL temperature "30〜45"
+        REAL weight "1〜500"
+        REAL height "30〜300"
+        INTEGER mood "1〜5"
+        TEXT note
+    }
+```
+
+## 工夫した点
+
+### セキュリティ
+
+- **パスワードはハッシュ値だけを保存**：Python標準の `hashlib.scrypt` を使い、ユーザーごとにランダムなソルトを付けています。DBが漏れても、パスワードはすぐには分かりません
+- **セッションの合言葉もハッシュ化して保存**：DBを見られても、Cookie を偽造してなりすますことはできません
+- **Cookie は `HttpOnly` と `SameSite=Lax`**：JavaScript から読めず、他のサイトからの勝手な操作（CSRF）も防ぎます
+- **タイミング攻撃への対策**：比較には `hmac.compare_digest` を使っています。存在しないIDでもダミーで照合し、応答時間から登録済みのIDを推測されないようにしています
+- **あいまいなエラーメッセージ**：ログイン失敗時は「IDまたはパスワードが違います」とだけ返します
+- **SQLインジェクション対策**：SQLはすべてプレースホルダ（`?`）で値を渡しています
+
+### データの扱い
+
+- **ユーザーごとのデータ分離**：すべてのSQLに `user_id = ?` の条件を付けています。`user_id` は画面から受け取らず、Cookie から特定したものだけを使うので、他人の記録は見ることも消すこともできません
+- **入力チェックを3か所で**：画面（HTMLの `min` / `max`）、API（Pydantic）、DB（`CHECK` 制約）で同じ範囲をチェックしています
+- **UPSERT で保存**：`INSERT ... ON CONFLICT DO UPDATE` で、新規作成と上書きを1つのSQLで行います
+- **マイグレーション**：ログイン機能を入れる前の古いDBを起動時に自動で新しい形へ作り直し、既存の記録を引き継ぎます
+
+## 使い方
+
+macOS と Python 3 で動作を確認しています。
+
+```bash
+git clone https://github.com/okada2525/health-app.git
+cd health-app
+./run.sh
+```
+
+初回だけ仮想環境（`.venv`）を作って FastAPI と Uvicorn をインストールします。
+起動するとブラウザで http://127.0.0.1:8000 が開くので、「新規登録」からアカウントを作ってください。停止は `Ctrl+C` です。
+
+- `127.0.0.1` でだけ待ち受けるので、ほかの端末からはアクセスできません
+- データは `data/health.db` に保存されます。バックアップはこのファイルをコピーするだけです
+- APIの一覧は http://127.0.0.1:8000/docs で確認・実行できます
 
 ## API
 
 | メソッド | パス | 説明 |
 |---|---|---|
 | POST | `/api/auth/signup` | 新規登録してログイン |
-| POST | `/api/auth/login` / `/api/auth/logout` | ログイン・ログアウト |
+| POST | `/api/auth/login` | ログイン |
+| POST | `/api/auth/logout` | ログアウト |
 | GET | `/api/auth/me` | ログイン中のユーザー |
-| GET | `/api/records?start=&end=` | 期間内の記録一覧（以下すべてログインが必要） |
-| GET/PUT/DELETE | `/api/records/{YYYY-MM-DD}` | 1日分の取得・保存(上書き)・削除 |
-| GET | `/api/stats?start=&end=` | 件数・平均・分散(不偏分散)・標準偏差・最小・最大 |
+| GET | `/api/records?start=&end=` | 期間内の記録一覧 |
+| GET / PUT / DELETE | `/api/records/{YYYY-MM-DD}` | 1日分の取得・保存（上書き）・削除 |
+| GET | `/api/stats?start=&end=` | 件数・平均・分散・標準偏差・最小・最大 |
 | GET | `/api/export.csv` | 全記録をCSVで書き出し |
 
-API ドキュメントは http://127.0.0.1:8000/docs で確認できます。
+`/api/auth/*` の新規登録・ログイン・ログアウト以外は、ログインが必要です。
+
+## ディレクトリ構成
+
+```
+health-app/
+├── run.sh              起動スクリプト
+├── requirements.txt
+├── app/
+│   ├── main.py         API（記録・統計・CSV・ログイン）
+│   ├── auth.py         パスワードのハッシュ化、セッション管理
+│   └── db.py           テーブル定義、マイグレーション、DB接続
+├── static/
+│   ├── index.html      メイン画面
+│   ├── app.js
+│   ├── login.html      ログイン画面
+│   ├── login.js
+│   ├── style.css
+│   └── vendor/         Chart.js
+└── data/               データベース（Git管理外）
+```
+
+## 今後の予定
+
+- [x] 記録・統計・グラフ・CSV書き出し
+- [x] ログイン機能とユーザーごとのデータ分離
+- [x] Git / GitHub での管理
+- [ ] pytest による自動テスト
+- [ ] GitHub Actions でテストを自動実行（CI）
+- [ ] Docker でコンテナ化
+- [ ] PostgreSQL への移行とクラウドへのデプロイ
+- [ ] Webプッシュによるリマインダー通知
+
+## 開発について
+
+クラウドサービスの開発を学ぶために、Webアプリの基本（DB・API・画面・認証）を一通り自分で作る目的で制作しました。
+AIコーディングアシスタント（Claude Code）と対話しながら、設計の検討・実装・コードの解説を受けて進めています。
+
+スクリーンショットはデモ用の架空のデータです。
+
+## ライセンス
+
+同梱の Chart.js は MIT License です（`static/vendor/chart.js.LICENSE.md`）。
