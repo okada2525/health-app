@@ -27,6 +27,8 @@ IDとパスワードでログインでき、記録はユーザーごとに分か
 | データベース | SQLite |
 | フロントエンド | HTML / CSS / JavaScript（フレームワークなし） / [Chart.js](https://www.chartjs.org/) |
 | 認証 | 自作（scrypt によるパスワードハッシュ、Cookie セッション） |
+| テスト・CI | pytest / GitHub Actions |
+| コンテナ | Docker / Docker Compose |
 
 外部のライブラリは FastAPI と Uvicorn だけで、Chart.js も同梱しているため、インターネットに接続しなくても動きます。
 
@@ -102,6 +104,19 @@ cd health-app
 初回だけ仮想環境（`.venv`）を作って FastAPI と Uvicorn をインストールします。
 起動するとブラウザで http://127.0.0.1:8000 が開くので、「新規登録」からアカウントを作ってください。停止は `Ctrl+C` です。
 
+### Docker で動かす場合
+
+```bash
+docker-compose up -d     # ビルドして起動（http://127.0.0.1:8000）
+docker-compose down      # 停止（データは残る）
+```
+
+- データは名前付きボリューム `health-data` に保存され、コンテナを作り直しても消えません（`docker-compose down -v` で削除）
+- コンテナの中では root ではない専用ユーザーで動きます
+- `run.sh` で動かすときのデータ（`data/health.db`）とは別に保存されます
+
+### 共通
+
 - `127.0.0.1` でだけ待ち受けるので、ほかの端末からはアクセスできません
 - データは `data/health.db` に保存されます。バックアップはこのファイルをコピーするだけです
 - APIの一覧は http://127.0.0.1:8000/docs で確認・実行できます
@@ -117,6 +132,7 @@ pytest で63件の自動テストを用意しています。
 
 テスト用のDBで本物のサーバーを起動し、HTTPでAPIを呼んで確かめます。本番のデータ（`data/health.db`）には触れません。
 PRの作成時と main の更新時には、GitHub Actions が Python 3.12 / 3.13 / 3.14 で自動的にテストを実行します（`.github/workflows/test.yml`）。
+あわせて Docker イメージをビルドし、起動したコンテナで新規登録・記録の保存と取得ができるかも確かめます。
 
 | ファイル | 確かめていること |
 |---|---|
@@ -145,6 +161,8 @@ PRの作成時と main の更新時には、GitHub Actions が Python 3.12 / 3.1
 ```
 health-app/
 ├── run.sh              起動スクリプト
+├── Dockerfile          コンテナイメージの設計図
+├── compose.yaml        Docker での起動設定
 ├── requirements.txt
 ├── app/
 │   ├── main.py         API（記録・統計・CSV・ログイン）
@@ -168,7 +186,7 @@ health-app/
 - [x] Git / GitHub での管理
 - [x] pytest による自動テスト
 - [x] GitHub Actions でテストを自動実行（CI）
-- [ ] Docker でコンテナ化
+- [x] Docker でコンテナ化
 - [ ] PostgreSQL への移行とクラウドへのデプロイ
 - [ ] Webプッシュによるリマインダー通知
 

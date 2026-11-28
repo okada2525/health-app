@@ -36,3 +36,43 @@ jobs:
 
       - name: テストを実行する
         run: python -m pytest -v
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: コードを取り出す
+        uses: actions/checkout@v4
+
+      - name: イメージをビルドする
+        run: docker build -t health-app .
+
+      - name: コンテナを起動する
+        run: docker run -d --name app -p 8000:8000 health-app
+
+      - name: 起動を待つ
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:8000/login > /dev/null; then echo "起動しました"; exit 0; fi
+            sleep 1
+          done
+          docker logs app
+          exit 1
+
+      - name: 画面とAPIが応答するか確かめる
+        run: |
+          # 未ログインでトップを開くとログイン画面へ移動する
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/)" = "303"
+          # 新規登録してから記録を保存・取得できる
+          curl -fs -c cookie.txt -H 'Content-Type: application/json' \
+            -d '{"username":"ci_user","password":"ci-password"}' http://127.0.0.1:8000/api/auth/signup
+          curl -fs -b cookie.txt -X PUT -H 'Content-Type: application/json' \
+            -d '{"mood":4}' http://127.0.0.1:8000/api/records/2026-01-01
+          curl -fs -b cookie.txt http://127.0.0.1:8000/api/records/2026-01-01 | grep '"mood":4'
+
+      - name: root 以外のユーザーで動いているか確かめる
+        run: test "$(docker exec app id -u)" != "0"
+
+      - name: 失敗したときはログを表示する
+        if: failure()
+        run: docker logs app

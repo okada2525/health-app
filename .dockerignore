@@ -1,0 +1,12 @@
+# イメージに入れないもの（容量の節約と、データや秘密の混入防止）
+.git
+.github
+.venv
+__pycache__
+.pytest_cache
+.DS_Store
+data
+*.db
+*.db.bak*
+tests
+docs
