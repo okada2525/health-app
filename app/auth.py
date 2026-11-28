@@ -1,7 +1,10 @@
 """ログイン（ID・パスワード）とセッション管理"""
 import hashlib
 import hmac
+import os
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -37,6 +40,54 @@ def verify_password(password: str, stored: str) -> bool:
 
 # ログインIDが存在しないときも同じだけ時間をかけるためのダミー
 _DUMMY_HASH = hash_password(secrets.token_hex(8))
+
+
+# ---------- 招待コード ----------
+def signup_code_required() -> bool:
+    return bool(os.environ.get("SIGNUP_CODE"))
+
+
+def check_signup_code(code: Optional[str]) -> bool:
+    """環境変数 SIGNUP_CODE が設定されていれば、それと一致するときだけ新規登録を許す"""
+    expected = os.environ.get("SIGNUP_CODE", "")
+    if not expected:
+        return True  # 未設定なら誰でも登録できる（ローカル用）
+    return hmac.compare_digest((code or "").encode(), expected.encode())
+
+
+# ---------- ログイン失敗の回数制限 ----------
+MAX_LOGIN_FAILURES = 5          # この回数失敗すると
+LOGIN_LOCK_SECONDS = 15 * 60    # この時間、ログインを受け付けない
+
+_failures: dict[tuple[str, str], list[float]] = {}
+_failures_lock = threading.Lock()  # 複数のリクエストが同時に来ても数を壊さないため
+
+
+def _failure_key(ip: str, username: str) -> tuple[str, str]:
+    return (ip, username.lower())
+
+
+def _recent(times: list[float], now: float) -> list[float]:
+    return [t for t in times if now - t < LOGIN_LOCK_SECONDS]
+
+
+def is_login_locked(ip: str, username: str) -> bool:
+    now = time.monotonic()
+    with _failures_lock:
+        key = _failure_key(ip, username)
+        recent = _recent(_failures.get(key, []), now)
+        _failures[key] = recent
+        return len(recent) >= MAX_LOGIN_FAILURES
+
+
+def record_login_failure(ip: str, username: str) -> None:
+    with _failures_lock:
+        _failures.setdefault(_failure_key(ip, username), []).append(time.monotonic())
+
+
+def clear_login_failures(ip: str, username: str) -> None:
+    with _failures_lock:
+        _failures.pop(_failure_key(ip, username), None)
 
 
 # ---------- セッション ----------

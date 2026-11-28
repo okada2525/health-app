@@ -83,6 +83,10 @@ erDiagram
 - **タイミング攻撃への対策**：比較には `hmac.compare_digest` を使っています。存在しないIDでもダミーで照合し、応答時間から登録済みのIDを推測されないようにしています
 - **あいまいなエラーメッセージ**：ログイン失敗時は「IDまたはパスワードが違います」とだけ返します
 - **SQLインジェクション対策**：SQLはすべてプレースホルダ（`?`）で値を渡しています
+- **招待コード**：環境変数 `SIGNUP_CODE` を設定すると、招待コードを知っている人だけが新規登録できます
+- **ログイン失敗の回数制限**：同じ接続元から同じIDで5回失敗すると、15分間ログインを受け付けません（パスワードの総当たり対策）
+- **公開時の設定**：`COOKIE_SECURE=1` で Cookie に `Secure` を付けて HTTPS のときだけ送り、HSTS で以後の接続を HTTPS に固定します
+- **セキュリティヘッダー**：`X-Frame-Options`（他サイトの枠の中に表示させない）などを付けています
 
 ### データの扱い
 
@@ -134,9 +138,20 @@ docker-compose down      # 停止（データは残る）
 - `127.0.0.1` でだけ待ち受けるので、ほかの端末からはアクセスできません
 - APIの一覧は http://127.0.0.1:8000/docs で確認・実行できます
 
+### クラウドで動かす場合（Render + Neon）
+
+アプリは [Render](https://render.com/) の無料プラン、データベースは [Neon](https://neon.tech/) の無料プラン（PostgreSQL）で動かせます。
+`render.yaml`（Blueprint）に設定をまとめています。
+
+1. Neon でプロジェクトを作り（リージョンは Singapore）、接続文字列（`postgresql://...?sslmode=require`）をコピーする
+2. Render で **New → Blueprint** を選び、このリポジトリをつなぐ
+3. 画面の案内に従い、`DATABASE_URL`（Neon の接続文字列）と `SIGNUP_CODE`（招待コード）を入力する
+
+以後は main が更新されるたびに自動でデプロイされます。無料プランなので、15分アクセスがないとスリープし、次のアクセスで起動するまで1分ほどかかります。
+
 ## テスト
 
-pytest で自動テストを用意しています（SQLite で63件、PostgreSQL では専用の5件を加えて68件）。
+pytest で自動テストを用意しています（SQLite で77件、PostgreSQL では専用の5件を加えて82件）。
 
 ```bash
 ./.venv/bin/pip install -r requirements-dev.txt
@@ -161,6 +176,7 @@ PRの作成時と main の更新時には、GitHub Actions が次の3種類を�
 | `tests/test_stats.py` | 平均・不偏分散などの計算、CSV書き出し |
 | `tests/test_internals.py` | パスワードのハッシュ化、古いDBからのマイグレーション |
 | `tests/test_postgres.py` | PostgreSQL での初期化、大文字小文字を区別しないIDの一意制約、小数の精度 |
+| `tests/test_security.py` | 招待コード、ログイン失敗の回数制限、Cookie の Secure、セキュリティヘッダー、死活監視 |
 
 ## API
 
@@ -174,6 +190,8 @@ PRの作成時と main の更新時には、GitHub Actions が次の3種類を�
 | GET / PUT / DELETE | `/api/records/{YYYY-MM-DD}` | 1日分の取得・保存（上書き）・削除 |
 | GET | `/api/stats?start=&end=` | 件数・平均・分散・標準偏差・最小・最大 |
 | GET | `/api/export.csv` | 全記録をCSVで書き出し |
+| GET | `/api/auth/config` | 新規登録に招待コードが必要か |
+| GET | `/healthz` | アプリとDBが動いているか（死活監視用） |
 
 `/api/auth/*` の新規登録・ログイン・ログアウト以外は、ログインが必要です。
 
@@ -185,6 +203,7 @@ health-app/
 ├── Dockerfile          コンテナイメージの設計図
 ├── compose.yaml        Docker での起動設定（アプリ ＋ PostgreSQL）
 ├── .env.example        パスワードなどの設定の見本（コピーして .env を作る）
+├── render.yaml         Render へのデプロイ設定（Blueprint）
 ├── requirements.txt
 ├── app/
 │   ├── main.py         API（記録・統計・CSV・ログイン）

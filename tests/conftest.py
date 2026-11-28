@@ -27,18 +27,33 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+INVITE_CODE = "test-invite-code"
+
+
 @pytest.fixture(scope="session")
 def base_url(tmp_path_factory):
-    """テスト全体で1回だけ、テスト用DBでサーバーを起動する
+    """テスト全体で1回だけ、テスト用DBでサーバーを起動する（招待コードなし）
 
     環境変数 TEST_DATABASE_URL があれば PostgreSQL、なければ一時的な SQLite ファイルを使う。
     """
+    yield from _run_server(tmp_path_factory, {})
+
+
+@pytest.fixture(scope="session")
+def invite_base_url(tmp_path_factory):
+    """招待コードが設定されたサーバー（公開時と同じ設定）"""
+    yield from _run_server(tmp_path_factory, {"SIGNUP_CODE": INVITE_CODE, "COOKIE_SECURE": "1"})
+
+
+def _run_server(tmp_path_factory, extra_env: dict):
     db = tmp_path_factory.mktemp("db") / "test.db"
     port = _free_port()
     env = {**os.environ, "HEALTH_DB_PATH": str(db)}
-    env.pop("DATABASE_URL", None)
+    for key in ("DATABASE_URL", "SIGNUP_CODE", "COOKIE_SECURE"):
+        env.pop(key, None)
     if os.environ.get("TEST_DATABASE_URL"):
         env["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+    env.update(extra_env)
     proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
         cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,

@@ -29,9 +29,10 @@ USER appuser
 
 EXPOSE 8000
 
-# 生きているかの確認（slim には curl がないので Python で /login を開く）
+# 生きているかの確認（slim には curl がないので Python で /healthz を開く。DB への接続も確かめる）
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/login', timeout=2)"
+    CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('PORT', '8000'), timeout=2)"
 
 # コンテナの中では 0.0.0.0 で待ち受ける（外への公開範囲は compose.yaml の ports で絞る）
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# ポートはクラウドが環境変数 PORT で指定してくることがあるので、あればそれを使う
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
