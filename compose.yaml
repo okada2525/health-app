@@ -1,18 +1,38 @@
 # docker-compose up -d   で起動、docker-compose down で停止
+# 事前に .env.example を .env にコピーし、POSTGRES_PASSWORD を設定しておくこと
 services:
   web:
     build: .
     image: health-app
     environment:
+      DATABASE_URL: postgresql://health:${POSTGRES_PASSWORD:?.env に POSTGRES_PASSWORD を設定してください}@db:5432/health
       # コンテナは標準で UTC（日本時間 −9時間）なので、作成日時などを日本時間にする
       TZ: Asia/Tokyo
     ports:
       # 127.0.0.1 を付けて、このMacからだけアクセスできるようにする（run.sh と同じ方針）
       - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy   # DB が使える状態になってからアプリを起動する
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: health
+      POSTGRES_DB: health
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env に POSTGRES_PASSWORD を設定してください}
+      TZ: Asia/Tokyo
     volumes:
       # コンテナを作り直してもデータが消えないよう、名前付きボリュームに保存する
-      - health-data:/data
+      - pg-data:/var/lib/postgresql/data
+    # ports は書かない：DB はアプリのコンテナからだけ使え、Mac や外からは直接つなげない
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U health -d health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     restart: unless-stopped
 
 volumes:
-  health-data:
+  pg-data:

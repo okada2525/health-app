@@ -89,7 +89,10 @@ def test_新しい形のDBでは何度起動しても壊れない(temp_db):
     db.init_db()
     user = auth.create_user("someone", "password123")
     with db.connect() as conn:
-        conn.execute("INSERT INTO records (user_id, date, mood) VALUES (?, '2026-11-01', 3)", (user["id"],))
+        conn.execute(
+            "INSERT INTO records (user_id, date, mood, created_at, updated_at) VALUES (?, '2026-11-01', 3, ?, ?)",
+            (user["id"], db.now_text(), db.now_text()),
+        )
     db.init_db()
     db.init_db()
     with db.connect() as conn:
