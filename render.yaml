@@ -1,0 +1,23 @@
+# Render の Blueprint：Render がこのファイルを読んで、Web サービスを自動で作る
+# データベースは Neon（無料・期限なし）を使い、接続先は DATABASE_URL で渡す
+services:
+  - type: web
+    name: health-app
+    runtime: docker          # リポジトリの Dockerfile でイメージを作って動かす
+    plan: free
+    region: singapore        # 日本から近いリージョン（Neon も同じシンガポールにする）
+    branch: main             # main が更新されたら自動でデプロイし直す
+    healthCheckPath: /healthz
+    envVars:
+      # 秘密の値は sync: false にして、Render の画面で入力する（このファイルには書かない）
+      - key: DATABASE_URL
+        sync: false
+      - key: SIGNUP_CODE
+        sync: false
+      - key: COOKIE_SECURE
+        value: "1"
+      # Render のプロキシ経由で届いた「本当の接続元IP」を信用する（ログイン失敗の回数制限に使う）
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: TZ
+        value: Asia/Tokyo

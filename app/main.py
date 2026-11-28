@@ -4,14 +4,15 @@
 """
 import csv
 import io
+import os
 import re
 import statistics
 from contextlib import asynccontextmanager
 from datetime import date as Date
 from typing import Optional
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Response
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
@@ -19,16 +20,24 @@ from .auth import (
     SESSION_COOKIE,
     SESSION_DAYS,
     authenticate,
+    check_signup_code,
+    clear_login_failures,
     create_session,
     create_user,
     current_user,
     delete_session,
+    is_login_locked,
+    record_login_failure,
+    signup_code_required,
     user_from_token,
 )
 from .db import BASE_DIR, connect, init_db, now_text
 
 METRICS = ["temperature", "weight", "height", "mood", "bmi"]
 STATIC_DIR = BASE_DIR / "static"
+
+# HTTPS で公開するときは COOKIE_SECURE=1 にする（Cookie を暗号化された通信でだけ送る）
+COOKIE_SECURE = os.environ.get("COOKIE_SECURE") == "1"
 
 @asynccontextmanager
 async def lifespan(_app):
@@ -37,6 +46,18 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="体調管理アプリ", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """すべての応答に、ブラウザ向けの安全のための指示を付ける"""
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")   # ファイルの種類を勝手に推測させない
+    response.headers.setdefault("X-Frame-Options", "DENY")             # 他サイトの枠の中に表示させない
+    response.headers.setdefault("Referrer-Policy", "same-origin")      # 他サイトへ URL を渡さない
+    if COOKIE_SECURE:
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")  # 以後は HTTPS だけで接続させる
+    return response
 
 
 # ---------- モデル ----------
@@ -58,6 +79,7 @@ class Credentials(BaseModel):
     username: str = Field(..., min_length=3, max_length=32, pattern=r"^[A-Za-z0-9_.\-]+$",
                           description="ログインID（半角英数字と _ . - で3〜32文字）")
     password: str = Field(..., min_length=8, max_length=128, description="パスワード（8文字以上）")
+    invite_code: Optional[str] = Field(None, max_length=100, description="招待コード（設定されている場合だけ必要）")
 
 
 class LoginIn(BaseModel):
@@ -114,23 +136,41 @@ def _set_session_cookie(response: Response, user_id: int) -> None:
         max_age=SESSION_DAYS * 24 * 60 * 60,
         httponly=True,    # JavaScript から読めない（盗まれにくい）
         samesite="lax",   # 他のサイトからの送信には付かない
+        secure=COOKIE_SECURE,  # HTTPS のときだけ送る（公開時）
         path="/",
     )
+
+
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+@app.get("/api/auth/config")
+def auth_config():
+    """ログイン画面が表示を切り替えるための設定（招待コード欄を出すかどうか）"""
+    return {"signup_code_required": signup_code_required()}
 
 
 @app.post("/api/auth/signup")
 def signup(cred: Credentials, response: Response):
     """新規登録して、そのままログイン状態にする"""
+    if not check_signup_code(cred.invite_code):
+        raise HTTPException(403, "招待コードが違います")
     user = create_user(cred.username, cred.password)
     _set_session_cookie(response, user["id"])
     return user
 
 
 @app.post("/api/auth/login")
-def login(cred: LoginIn, response: Response):
+def login(cred: LoginIn, request: Request, response: Response):
+    ip = _client_ip(request)
+    if is_login_locked(ip, cred.username):
+        raise HTTPException(429, "ログインの失敗が続いたため、15分ほど待ってからお試しください")
     user = authenticate(cred.username, cred.password)
     if user is None:
+        record_login_failure(ip, cred.username)
         raise HTTPException(401, "IDまたはパスワードが違います")
+    clear_login_failures(ip, cred.username)
     _set_session_cookie(response, user["id"])
     return user
 
@@ -236,6 +276,18 @@ def export_csv(user: dict = Depends(current_user)):
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=health_records.csv"},
     )
+
+
+# ---------- 死活監視 ----------
+@app.get("/healthz")
+def healthz():
+    """クラウドが「アプリとDBが動いているか」を確かめるための入口"""
+    try:
+        with connect() as conn:
+            conn.execute("SELECT 1").fetchone()
+    except Exception:
+        return JSONResponse({"ok": False}, status_code=503)
+    return {"ok": True}
 
 
 # ---------- フロントエンド ----------

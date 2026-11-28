@@ -3,6 +3,13 @@ const form = document.querySelector("#auth-form");
 const statusEl = document.querySelector("#auth-status");
 const submitBtn = document.querySelector("#submit-btn");
 let mode = "login"; // "login" または "signup"
+let inviteRequired = false; // サーバーで招待コードが設定されているか
+
+// サーバーの設定を読み込む（招待コード欄を出すかどうか）
+fetch("/api/auth/config")
+  .then((res) => res.json())
+  .then((cfg) => { inviteRequired = !!cfg.signup_code_required; })
+  .catch(() => {});
 
 // ---------- ログイン / 新規登録の切り替え ----------
 document.querySelector(".auth-tabs").addEventListener("click", (e) => {
@@ -13,6 +20,8 @@ document.querySelector(".auth-tabs").addEventListener("click", (e) => {
   const signup = mode === "signup";
   document.querySelector("#confirm-field").hidden = !signup;
   document.querySelector("#signup-hint").hidden = !signup;
+  document.querySelector("#invite-field").hidden = !(signup && inviteRequired);
+  form.invite_code.required = signup && inviteRequired;
   form.confirm.required = signup;
   form.password.autocomplete = signup ? "new-password" : "current-password";
   submitBtn.textContent = signup ? "登録してはじめる" : "ログイン";
@@ -43,7 +52,9 @@ form.addEventListener("submit", async (e) => {
     const res = await fetch(`/api/auth/${mode}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify(
+        mode === "signup" ? { username, password, invite_code: form.invite_code.value.trim() } : { username, password }
+      ),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
