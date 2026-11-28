@@ -104,6 +104,24 @@ cd health-app
 - データは `data/health.db` に保存されます。バックアップはこのファイルをコピーするだけです
 - APIの一覧は http://127.0.0.1:8000/docs で確認・実行できます
 
+## テスト
+
+pytest で63件の自動テストを用意しています。
+
+```bash
+./.venv/bin/pip install -r requirements-dev.txt
+./.venv/bin/python -m pytest
+```
+
+テスト用のDBで本物のサーバーを起動し、HTTPでAPIを呼んで確かめます。本番のデータ（`data/health.db`）には触れません。
+
+| ファイル | 確かめていること |
+|---|---|
+| `tests/test_auth.py` | 新規登録・ログイン・ログアウト、未ログインでAPIを使えないこと、Cookieの設定 |
+| `tests/test_records.py` | 記録の保存・上書き・削除、入力チェック、他人の記録を見たり消したりできないこと |
+| `tests/test_stats.py` | 平均・不偏分散などの計算、CSV書き出し |
+| `tests/test_internals.py` | パスワードのハッシュ化、古いDBからのマイグレーション |
+
 ## API
 
 | メソッド | パス | 説明 |
@@ -136,6 +154,7 @@ health-app/
 │   ├── login.js
 │   ├── style.css
 │   └── vendor/         Chart.js
+├── tests/              自動テスト（pytest）
 └── data/               データベース（Git管理外）
 ```
 
@@ -144,7 +163,7 @@ health-app/
 - [x] 記録・統計・グラフ・CSV書き出し
 - [x] ログイン機能とユーザーごとのデータ分離
 - [x] Git / GitHub での管理
-- [ ] pytest による自動テスト
+- [x] pytest による自動テスト
 - [ ] GitHub Actions でテストを自動実行（CI）
 - [ ] Docker でコンテナ化
 - [ ] PostgreSQL への移行とクラウドへのデプロイ

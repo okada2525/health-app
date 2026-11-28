@@ -1,0 +1,3 @@
+# 開発・テスト用（アプリを動かすだけなら requirements.txt で十分）
+-r requirements.txt
+pytest>=8

@@ -9,3 +9,6 @@ data/
 
 # macOS が自動で作るファイル
 .DS_Store
+
+# pytest が作るキャッシュ
+.pytest_cache/

@@ -4,6 +4,7 @@
 """
 import csv
 import io
+import re
 import statistics
 from contextlib import asynccontextmanager
 from datetime import date as Date
@@ -78,7 +79,13 @@ def _row_to_dict(row) -> dict:
     return d
 
 
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
 def _parse_date(s: str) -> str:
+    # fromisoformat は "20261101" や "2026-W44-1" も受け付けるので、先に形を確かめる
+    if not _DATE_RE.match(s):
+        raise HTTPException(400, f"日付の形式が不正です: {s} (YYYY-MM-DD)")
     try:
         return Date.fromisoformat(s).isoformat()
     except ValueError:
