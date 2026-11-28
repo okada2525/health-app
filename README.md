@@ -1,5 +1,7 @@
 # 体調管理アプリ
 
+[![test](https://github.com/okada2525/health-app/actions/workflows/test.yml/badge.svg)](https://github.com/okada2525/health-app/actions/workflows/test.yml)
+
 毎日の体温・体重・身長・気分を記録し、統計とグラフで振り返れるWebアプリです。
 IDとパスワードでログインでき、記録はユーザーごとに分かれます。
 
@@ -114,6 +116,7 @@ pytest で63件の自動テストを用意しています。
 ```
 
 テスト用のDBで本物のサーバーを起動し、HTTPでAPIを呼んで確かめます。本番のデータ（`data/health.db`）には触れません。
+PRの作成時と main の更新時には、GitHub Actions が Python 3.12 / 3.13 / 3.14 で自動的にテストを実行します（`.github/workflows/test.yml`）。
 
 | ファイル | 確かめていること |
 |---|---|
@@ -164,7 +167,7 @@ health-app/
 - [x] ログイン機能とユーザーごとのデータ分離
 - [x] Git / GitHub での管理
 - [x] pytest による自動テスト
-- [ ] GitHub Actions でテストを自動実行（CI）
+- [x] GitHub Actions でテストを自動実行（CI）
 - [ ] Docker でコンテナ化
 - [ ] PostgreSQL への移行とクラウドへのデプロイ
 - [ ] Webプッシュによるリマインダー通知

@@ -1,0 +1,38 @@
+# GitHub Actions：コードを送るたびに、GitHub のサーバーで自動テストを実行する
+name: test
+
+on:
+  push:
+    branches: [main]      # main が更新されたとき
+  pull_request:           # PR が作られた・更新されたとき
+
+permissions:
+  contents: read          # コードを読むだけ（書き込み権限は与えない）
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13", "3.14"]   # 複数のバージョンで同時に確かめる
+
+    steps:
+      - name: コードを取り出す
+        uses: actions/checkout@v4
+
+      - name: Python ${{ matrix.python-version }} を用意する
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: ライブラリを入れる
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: テストを実行する
+        run: python -m pytest -v
